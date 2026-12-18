@@ -1,0 +1,15 @@
+# 파이썬
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# 빌드 결과
+build/
+dist/
+
+# 개인 메모·참고 자료 (공개 저장소에 올리지 않는다)
+1.txt
+/*.png
+.claude/

@@ -1,0 +1,52 @@
+name: build
+
+# main에 올릴 때마다 시험하고, v로 시작하는 태그(v0.1.0 등)를 올리면 exe를 Releases에 올린다.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: python -m pip install -r requirements.txt pytest pyinstaller
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --clean doumi.spec
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter *.exe | Select-Object -First 1
+          Compress-Archive -Path $exe.FullName, README.md, LICENSE, THIRD_PARTY_NOTICES.md -DestinationPath MunseoDoumi-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MunseoDoumi-windows
+          path: MunseoDoumi-windows.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MunseoDoumi-windows.zip
+          generate_release_notes: true

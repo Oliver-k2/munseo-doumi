@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "munseo-doumi"
+version = "0.1.0"
+description = "파일을 끌어다 놓으면 할 수 있는 일을 알려 주는 문서 업무 도우미 (이미지→PDF, PDF 용량 줄이기, 한글·오피스→PDF)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6-Essentials>=6.6",
+    "pikepdf>=8",
+    "pypdfium2>=4.30",
+    "Pillow>=10",
+    "img2pdf>=0.5",
+    "pillow-heif>=0.16",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6"]
+
+[project.gui-scripts]
+munseo-doumi = "doumi.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
