@@ -15,15 +15,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from PIL import Image  # noqa: E402
-from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from doumi.app import HINT_TEXT, HINT_TITLE  # noqa: E402
 from doumi.core.actions import Result, available_actions  # noqa: E402
 from doumi.core.files import collect  # noqa: E402
 from doumi.ui import theme  # noqa: E402
 from doumi.ui.mascot import DONE, HOVER, IDLE, SAD, WORKING, mascot_pixmap, paint_mascot  # noqa: E402
-from doumi.ui.panel import Panel  # noqa: E402
+from doumi.ui.hint import HintBubble  # noqa: E402
+from doumi.ui.panel import ActionIcon, Panel  # noqa: E402
 from doumi.ui.settings_dialog import SettingsDialog  # noqa: E402
 from doumi.settings import Settings  # noqa: E402
 
@@ -43,6 +45,41 @@ def grab(widget, path: Path) -> None:
     image.save(str(path))
     widget.hide()
     print("저장:", path.relative_to(ROOT))
+
+
+def compose(path: Path, layers: list, width: int, height: int) -> None:
+    """여러 창을 한 장에 겹쳐 그린다. layers는 (위젯 또는 그리는 함수, x, y)."""
+    image = QImage(width * SCALE, height * SCALE, QImage.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(SCALE)
+    image.fill(QColor("#EEF3F5"))
+    painter = QPainter(image)
+    for item, x, y in layers:
+        if callable(item):
+            painter.save()
+            painter.translate(x, y)
+            item(painter)
+            painter.restore()
+            continue
+        item.setAttribute(Qt.WA_DontShowOnScreen)
+        item.show()
+        QApplication.processEvents()
+        item.render(painter, QPoint(x, y))
+        item.hide()
+    painter.end()
+    image.save(str(path))
+    print("저장:", path.relative_to(ROOT))
+
+
+def bubble(title: str, text: str) -> HintBubble:
+    hint = HintBubble()
+    hint.setAttribute(Qt.WA_DontShowOnScreen)
+    hint.show_for(QRect(0, 400, 10, 10), title, text)
+    hint.hide()
+    return hint
+
+
+def draw_mascot(painter: QPainter) -> None:
+    paint_mascot(painter, QRectF(5, 5, 140, 160), IDLE, t=0.4)
 
 
 def main() -> None:
@@ -87,11 +124,39 @@ def main() -> None:
         pptx = tmp / "연수자료.pptx"
         pptx.write_bytes(b"0" * 3_200_000)
 
+        # 켜면 통이만 보이고, 마우스를 올리면 설명이 뜬다
+        hint = bubble(HINT_TITLE, HINT_TEXT)
+        width = max(hint.width(), 150) + 40
+        compose(
+            ROOT / "docs" / "mascot_hover.png",
+            [(hint, (width - hint.width()) // 2, 14), (draw_mascot, (width - 150) // 2, 14 + hint.height() + 4)],
+            width,
+            14 + hint.height() + 4 + 170 + 10,
+        )
+
+        # 파일을 놓으면 아이콘만 뜨고, 아이콘에 마우스를 올리면 설명이 뜬다 (hover = 설명을 띄울 아이콘 번호)
         panel = Panel()
-        for name, paths in (("panel_images", [scans]), ("panel_pdf", [pdf]), ("panel_mixed", [hwp, pptx, scans])):
+        for name, paths, hover in (("panel_images", [scans], 0), ("panel_pdf", [pdf], 1), ("panel_mixed", [hwp, pptx, scans], 0)):
             drop = collect(paths)
             panel.show_actions(drop, available_actions(drop))
-            grab(panel, ROOT / "docs" / f"{name}.png")
+            panel.setAttribute(Qt.WA_DontShowOnScreen)
+            panel.show()
+            QApplication.processEvents()
+            icons = [c for c in panel.page_actions.findChildren(ActionIcon) if c.parent() is not None]
+            icon = icons[hover]
+            at = icon.mapTo(panel, QPoint(0, 0))
+            hint = bubble(icon.action.title, icon.action.subtitle)
+            card_y = panel.card.mapTo(panel, QPoint(0, 0)).y()
+            top = max(hint.height() + 4 - card_y + 8, 6)  # 풍선이 창 바로 위에 오도록 창을 내려 그린다
+            width = max(panel.width(), hint.width() + 20)
+            left = (width - panel.width()) // 2
+            hint_x = min(max(left + at.x() + icon.width() // 2 - hint.width() // 2, 6), width - hint.width() - 6)
+            compose(
+                ROOT / "docs" / f"{name}.png",
+                [(panel, left, top), (hint, hint_x, top + card_y - 4 - hint.height())],
+                width,
+                top + panel.height() + 4,
+            )
 
         drop = collect([pdf])
         action = available_actions(drop)[0]
@@ -107,8 +172,6 @@ def main() -> None:
         panel.show_result(Result("최대한 줄였어요", [out], "310.0MB → 14.2MB", "최대한 줄였지만 10MB 미만으로는 만들지 못한 파일이 있어요. 많이 줄이느라 쪽 전체를 그림으로 바꿨어요. 글자 선택·검색은 안 돼요."))
         grab(panel, ROOT / "docs" / "panel_result_warning.png")
 
-        panel.show_welcome(lambda: None)
-        grab(panel, ROOT / "docs" / "panel_welcome.png")
         panel.show_error("PDF로 바꾸지 못했어요: 가정통신문.hwp\n파일이 다른 곳에서 열려 있거나, 암호가 걸려 있거나, 손상되었을 수 있어요.")
         grab(panel, ROOT / "docs" / "panel_error.png")
 

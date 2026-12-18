@@ -34,7 +34,7 @@ def emoji_font(size: float) -> QFont:
 STYLE = f"""
 QWidget {{ color: {INK.name()}; }}
 #card {{ background: {CARD.name()}; border-radius: 18px; }}
-#title {{ font-size: 12pt; font-weight: 700; }}
+#title {{ font-size: 11pt; font-weight: 700; }}
 #sub {{ color: {INK_SOFT.name()}; font-size: 9pt; }}
 #big {{ font-size: 13pt; font-weight: 700; }}
 #warn {{ background: {WARN_BG.name()}; color: {WARN_INK.name()}; border-radius: 10px; padding: 8px 10px; font-size: 9pt; }}

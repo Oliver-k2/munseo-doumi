@@ -200,6 +200,7 @@ class Mascot(QWidget):
     clicked = Signal()
     menu_requested = Signal(QPoint)
     moved = Signal()
+    hover_changed = Signal(bool)  # 마우스가 올라왔다(True) / 떠났거나 누르기 시작했다(False)
 
     def __init__(self) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
@@ -207,7 +208,6 @@ class Mascot(QWidget):
         self.setAcceptDrops(True)
         self.setFixedSize(150, 170)
         self.setCursor(Qt.OpenHandCursor)
-        self.setToolTip("파일을 끌어다 놓으세요 · 클릭하면 파일 고르기 · 오른쪽 클릭은 메뉴")
         self.setAccessibleName("문서도우미 통이")
 
         self._state = IDLE
@@ -218,8 +218,7 @@ class Mascot(QWidget):
         self._dragging = False
 
         self._anim = QTimer(self, interval=33, timeout=self._tick)  # 움직이는 상태에서만 돈다
-        self._blink_timer = QTimer(self, interval=3800, timeout=self._start_blink)
-        self._blink_timer.start()
+        self._blink_timer = QTimer(self, interval=3800, timeout=self._start_blink)  # 보일 때만 돈다
         self._revert = QTimer(self, singleShot=True, timeout=lambda: self.set_state(IDLE))
 
     # ------------------------------------------------------------ 상태
@@ -257,6 +256,24 @@ class Mascot(QWidget):
         self._blink = False
         self.update()
 
+    def showEvent(self, event) -> None:
+        self._blink_timer.start()
+        if self._state in (HOVER, WORKING, DONE):
+            self._anim.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._blink_timer.stop()
+        self._anim.stop()
+        self.hover_changed.emit(False)
+        super().hideEvent(event)
+
+    def enterEvent(self, event) -> None:
+        self.hover_changed.emit(True)
+
+    def leaveEvent(self, event) -> None:
+        self.hover_changed.emit(False)
+
     # ------------------------------------------------------------ 그리기
 
     def paintEvent(self, event) -> None:
@@ -279,6 +296,7 @@ class Mascot(QWidget):
         if event.mimeData().hasUrls() and any(u.isLocalFile() for u in event.mimeData().urls()):
             event.setDropAction(Qt.CopyAction)
             event.accept()
+            self.hover_changed.emit(False)
             if self._state != WORKING:
                 self.set_state(HOVER)
         else:
@@ -305,6 +323,7 @@ class Mascot(QWidget):
     # ------------------------------------------------------------ 마우스
 
     def mousePressEvent(self, event) -> None:
+        self.hover_changed.emit(False)
         if event.button() == Qt.LeftButton:
             self._press_pos = event.globalPosition().toPoint()
             self._window_start = self.pos()

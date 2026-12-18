@@ -6,7 +6,7 @@ import json
 import logging
 import sys
 
-from PySide6.QtCore import QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QAction, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon
@@ -16,12 +16,20 @@ from .core.actions import Action, Result, available_actions
 from .core.files import Drop, collect
 from .settings import Settings, config_dir
 from .ui import theme
+from .ui.hint import HintBubble
 from .ui.mascot import DONE, IDLE, SAD, WORKING, Mascot, mascot_pixmap
 from .ui.panel import Panel
-from .ui.settings_dialog import SettingsDialog
 from .ui.worker import Worker
 
 SERVER_NAME = "doumi-munseo-helper"
+
+# 통이에게 마우스를 올리면 뜨는 설명
+HINT_TITLE = "파일을 끌어다 놓으세요"
+HINT_TEXT = (
+    "이미지 여러 장 → PDF 하나 · PDF 용량 줄이기\n"
+    "PDF ↔ 이미지 · 한글·PPT·워드·엑셀 → PDF\n"
+    "클릭: 파일 고르기 · 오른쪽 클릭: 메뉴"
+)
 
 
 class Controller(QObject):
@@ -32,12 +40,14 @@ class Controller(QObject):
         self.drop: Drop | None = None
 
         self.mascot = Mascot()
-        self.panel = Panel()
+        self.hint = HintBubble()
+        self.panel = Panel(self.hint)
 
         self.mascot.dropped.connect(self.handle_paths)
         self.mascot.clicked.connect(self.on_mascot_clicked)
         self.mascot.menu_requested.connect(self.show_menu)
         self.mascot.moved.connect(self._on_moved)
+        self.mascot.hover_changed.connect(self._on_mascot_hover)
         self.panel.action_chosen.connect(self.start)
         self.panel.cancel_requested.connect(self.cancel)
         self.panel.continue_requested.connect(self.handle_paths)
@@ -54,10 +64,21 @@ class Controller(QObject):
         self.mascot.show()
         self.panel.set_anchor(self.mascot.frameGeometry())
 
-        if not settings.welcomed:
+        if not settings.welcomed:  # 처음 켰을 때만, 큰 창 대신 작은 풍선으로 잠깐 인사한다
             settings.welcomed = True
             settings.save()
-            self.panel.show_welcome(self.pick_files)
+            QTimer.singleShot(700, self._greet)
+
+    def _greet(self) -> None:
+        if self.mascot.isVisible() and not self.panel.isVisible():
+            self.hint.show_for(self.mascot.frameGeometry(), "안녕하세요, 통이예요!", f"{HINT_TITLE}.\n{HINT_TEXT}", hide_after_ms=8000)
+
+    def _on_mascot_hover(self, inside: bool) -> None:
+        """통이에게 마우스를 올리면 설명 풍선을 띄운다(할 일 창이 떠 있거나 일하는 중에는 띄우지 않는다)."""
+        if inside and not self.panel.isVisible() and not self.busy:
+            self.hint.show_for(self.mascot.frameGeometry(), HINT_TITLE, HINT_TEXT, delay_ms=300)
+        elif not self.panel.isVisible():
+            self.hint.cancel()
 
     # ------------------------------------------------------------ 메뉴·창
 
@@ -122,6 +143,8 @@ class Controller(QObject):
         self.settings.pos_x, self.settings.pos_y = self.mascot.x(), self.mascot.y()
 
     def open_settings(self) -> None:
+        from .ui.settings_dialog import SettingsDialog  # 설정 창은 열 때 불러온다
+
         dialog = SettingsDialog(self.settings)
         if dialog.exec():
             self._apply_on_top()

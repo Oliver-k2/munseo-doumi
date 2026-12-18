@@ -26,30 +26,48 @@ from PySide6.QtWidgets import (
 from ..core.actions import Action, Result
 from ..core.files import Drop, human_size
 from . import theme
-from .mascot import DONE, IDLE, SAD, paint_mascot
+from .hint import HintBubble
+from .mascot import IDLE, SAD, paint_mascot
 
-PANEL_WIDTH = 456  # 카드 3장이 한 줄에 들어가는 폭
+ICON_SIZE = 52  # 할 일 아이콘 한 칸
+ICON_GAP = 6
+MAX_COLUMNS = 6  # 한 줄에 놓는 아이콘 수
+INFO_WIDTH = 348  # 진행·결과·안내 화면의 창 폭
+TITLE_MAX = 300  # 할 일 화면에서 제목이 차지할 수 있는 최대 폭
 
 SUPPORTED_HINT = "이미지(JPG·PNG·HEIC 등), PDF, 한글(HWP·HWPX), 파워포인트, 워드, 엑셀"
 
 
-class ActionCard(QAbstractButton):
-    """할 수 있는 일 하나. 그림 + 제목 + 한 줄 설명."""
+class ActionIcon(QAbstractButton):
+    """할 수 있는 일 하나. 그림만 보이고, 설명은 마우스를 올리면 풍선으로 뜬다."""
+
+    hovered = Signal(object)  # 자기 자신
+    unhovered = Signal()
 
     def __init__(self, action: Action, parent=None) -> None:
         super().__init__(parent)
         self.action = action
-        self.setFixedSize(124, 112)
+        self.setFixedSize(ICON_SIZE, ICON_SIZE)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(f"{action.title}, {action.subtitle}")
-        self.setToolTip(f"{action.title} — {action.subtitle}")
 
     def enterEvent(self, event) -> None:
         self.update()
+        self.hovered.emit(self)
 
     def leaveEvent(self, event) -> None:
         self.update()
+        self.unhovered.emit()
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        if event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason):  # 키보드로 옮겨 다닐 때도 설명을 보여 준다
+            self.hovered.emit(self)
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.unhovered.emit()
 
     def paintEvent(self, event) -> None:
         p = QPainter(self)
@@ -59,26 +77,29 @@ class ActionCard(QAbstractButton):
         p.setBrush(theme.TINT if hot else QColor("#F7F9FA"))
         border = theme.ACCENT if (hot or self.hasFocus()) else theme.LINE
         p.setPen(QPen(border, 2 if self.hasFocus() else 1.2))
-        p.drawRoundedRect(box, 14, 14)
+        p.drawRoundedRect(box, 13, 13)
 
         p.setPen(theme.INK)
-        p.setFont(theme.emoji_font(21))
-        p.drawText(QRect(0, 10, self.width(), 40), Qt.AlignHCenter | Qt.AlignVCenter, self.action.icon)
+        p.setFont(theme.emoji_font(19))
+        lift = 5 if self.action.badge else 0
+        p.drawText(QRect(0, -lift, self.width(), self.height()), Qt.AlignCenter, self.action.icon)
 
-        p.setFont(theme.font(9.5, bold=True))
-        p.drawText(QRect(4, 54, self.width() - 8, 22), Qt.AlignHCenter | Qt.AlignVCenter, self.action.title)
-
-        sub_font = theme.font(8)
-        p.setFont(sub_font)
-        p.setPen(theme.INK_SOFT)
-        subtitle = QFontMetrics(sub_font).elidedText(self.action.subtitle, Qt.ElideRight, (self.width() - 12) * 2 - 10)
-        p.drawText(QRect(6, 76, self.width() - 12, 30), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, subtitle)
+        if self.action.badge:
+            badge_font = theme.font(6.5, bold=True)
+            p.setFont(badge_font)
+            text_w = QFontMetrics(badge_font).horizontalAdvance(self.action.badge)
+            pill = QRectF((self.width() - text_w - 10) / 2, self.height() - 19, text_w + 10, 13)
+            p.setPen(Qt.NoPen)
+            p.setBrush(theme.ACCENT_DARK)
+            p.drawRoundedRect(pill, 6.5, 6.5)
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(pill, Qt.AlignCenter, self.action.badge)
 
 
 class MascotPicture(QWidget):
     """안내 화면에 넣는 작은 통이 그림(확대해도 또렷하도록 직접 그린다)."""
 
-    def __init__(self, mood: str, size: int = 72, parent=None) -> None:
+    def __init__(self, mood: str, size: int = 56, parent=None) -> None:
         super().__init__(parent)
         self._mood = mood
         self.setFixedSize(size, size)
@@ -161,25 +182,26 @@ class Panel(QWidget):
     continue_requested = Signal(list)  # 결과 파일로 이어서 작업
     closed = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, hint: HintBubble | None = None) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(theme.STYLE)
         self.setFont(theme.font(9.5))
         self._anchor = QRect()
-        self.setFixedWidth(PANEL_WIDTH)
+        self.hint = hint or HintBubble()  # 아이콘에 마우스를 올렸을 때 뜨는 설명
+        self.setFixedWidth(INFO_WIDTH)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 14, 16, 18)
+        outer.setContentsMargins(14, 12, 14, 16)
         self.card = QFrame(objectName="card")
-        shadow = QGraphicsDropShadowEffect(self.card, blurRadius=28, offset=QPoint(0, 5))
+        shadow = QGraphicsDropShadowEffect(self.card, blurRadius=24, offset=QPoint(0, 4))
         shadow.setColor(QColor(20, 40, 50, 70))
         self.card.setGraphicsEffect(shadow)
         outer.addWidget(self.card)
 
         card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(16, 12, 12, 16)
-        card_layout.setSpacing(8)
+        card_layout.setContentsMargins(14, 10, 10, 14)
+        card_layout.setSpacing(6)
 
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -204,8 +226,8 @@ class Panel(QWidget):
         # 1) 할 수 있는 일
         self.page_actions = QWidget()
         self.grid = QGridLayout(self.page_actions)
-        self.grid.setContentsMargins(0, 4, 4, 0)
-        self.grid.setSpacing(8)
+        self.grid.setContentsMargins(0, 2, 4, 0)
+        self.grid.setSpacing(ICON_GAP)
         self.grid.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.stack.addWidget(self.page_actions)
 
@@ -234,25 +256,44 @@ class Panel(QWidget):
     # ------------------------------------------------------------ 화면 전환
 
     def show_actions(self, drop: Drop, actions: list[Action]) -> None:
-        self.title.setText(drop.summary())
-        names = [p.name for p in drop.files[:2]]
-        sub = ", ".join(names) + (f" 외 {len(drop.files) - 2}개" if len(drop.files) > 2 else "")
+        """아이콘만 한 줄로 보여 준다. 무슨 일인지는 아이콘에 마우스를 올리면 나온다."""
         total = sum(p.stat().st_size for p in drop.files if p.exists())
-        sub += f"  ·  {human_size(total)}"
-        if drop.skipped:
-            sub += f"\n도울 수 없는 파일 {len(drop.skipped)}개는 뺐어요."
-        self.sub.setText(sub + "\n무엇을 할까요?")
+        title = f"{drop.summary()} · {human_size(total)}"
+        self.title.setText(title)
+        names = [p.name for p in drop.files[:8]]
+        self.title.setToolTip("\n".join(names) + (f"\n… 외 {len(drop.files) - 8}개" if len(drop.files) > 8 else ""))
+        self.sub.setText(f"도울 수 없는 파일 {len(drop.skipped)}개는 뺐어요." if drop.skipped else "")
         _clear(self.grid)
-        columns = 3 if len(actions) > 2 else max(len(actions), 1)
         first = None
         for i, action in enumerate(actions):
-            card = ActionCard(action)
-            card.clicked.connect(lambda _=False, a=action: self.action_chosen.emit(a))
-            self.grid.addWidget(card, i // columns, i % columns)
-            first = first or card
-        self._show_page(self.page_actions)
+            icon = ActionIcon(action)
+            icon.clicked.connect(lambda _=False, a=action: self.action_chosen.emit(a))
+            icon.hovered.connect(self._show_hint)
+            icon.unhovered.connect(self.hint.cancel)
+            self.grid.addWidget(icon, i // MAX_COLUMNS, i % MAX_COLUMNS)
+            first = first or icon
+        columns = max(1, min(len(actions), MAX_COLUMNS))
+        icons_width = columns * ICON_SIZE + (columns - 1) * ICON_GAP + self.grid.contentsMargins().right()
+        title_width = QFontMetrics(theme.font(11, bold=True)).horizontalAdvance(title) + 12
+        head_width = min(title_width, TITLE_MAX) + 8 + self.close_button.width()
+        self._show_page(self.page_actions, self._window_width(max(icons_width, head_width)))
         if first:
             first.setFocus()
+
+    def _window_width(self, content: int) -> int:
+        """안쪽 내용 폭에 카드·그림자 여백을 더한 창 폭."""
+        card = self.card.layout().contentsMargins()
+        outer = self.layout().contentsMargins()
+        return content + card.left() + card.right() + outer.left() + outer.right()
+
+    def _show_hint(self, icon: ActionIcon) -> None:
+        if not self.isVisible() or self.stack.currentWidget() is not self.page_actions:
+            return
+        # 제목을 가리지 않도록, 아이콘과 같은 세로줄에서 창 바로 위에 띄운다.
+        at = icon.mapToGlobal(QPoint(0, 0))
+        top = self.card.mapToGlobal(QPoint(0, 0)).y() + 2
+        anchor = QRect(at.x(), top, icon.width(), at.y() + icon.height() - top)
+        self.hint.show_for(anchor, icon.action.title, icon.action.subtitle)
 
     def show_progress(self, action: Action) -> None:
         self.title.setText(f"{action.icon}  {action.title}")
@@ -266,7 +307,7 @@ class Panel(QWidget):
     def set_progress(self, fraction: float, text: str) -> None:
         self.bar.setValue(int(fraction * 1000))
         if text:
-            self.status.setText(QFontMetrics(self.status.font()).elidedText(text, Qt.ElideMiddle, 320))
+            self.status.setText(QFontMetrics(self.status.font()).elidedText(text, Qt.ElideMiddle, INFO_WIDTH - 70))
 
     def _on_cancel(self) -> None:
         self.cancel_button.setEnabled(False)
@@ -288,7 +329,7 @@ class Panel(QWidget):
                 label = outputs[0].name
             else:
                 label = f"{outputs[0].name} 외 {len(outputs) - 1}개"
-            chip_text = QFontMetrics(theme.font(9.5, True)).elidedText(f"📎 {label}", Qt.ElideMiddle, 300)
+            chip_text = QFontMetrics(theme.font(9.5, True)).elidedText(f"📎 {label}", Qt.ElideMiddle, INFO_WIDTH - 96)
             self.info_layout.addWidget(FileChip(outputs, chip_text))
 
             buttons = QHBoxLayout()
@@ -333,16 +374,6 @@ class Panel(QWidget):
     def show_error(self, text: str) -> None:
         self.show_message("앗, 못 했어요", text, SAD)
 
-    def show_welcome(self, on_pick) -> None:
-        self.show_message(
-            "안녕하세요, 통이예요!",
-            "파일이나 폴더를 저에게 끌어다 놓으면, 그 파일로 할 수 있는 일을 알려 드려요.\n\n"
-            "· 이미지 여러 장 → PDF 하나로\n· PDF 용량 줄이기 · 이미지로 바꾸기\n· 한글·PPT·워드·엑셀 → PDF",
-            DONE,
-            "파일 고르기",
-            on_pick,
-        )
-
     def show_nothing_supported(self, drop: Drop) -> None:
         self.show_message(
             "도울 수 있는 파일이 없어요",
@@ -352,7 +383,10 @@ class Panel(QWidget):
 
     # ------------------------------------------------------------ 위치·표시
 
-    def _show_page(self, page: QWidget) -> None:
+    def _show_page(self, page: QWidget, width: int = INFO_WIDTH) -> None:
+        self.hint.cancel()
+        if page is not self.page_actions:
+            self.title.setToolTip("")
         self.sub.setVisible(bool(self.sub.text()))
         self.stack.setCurrentWidget(page)
         # 보이지 않는 쪽의 크기가 창 크기에 영향을 주지 않도록 한다.
@@ -363,21 +397,22 @@ class Panel(QWidget):
             policy.setVerticalPolicy(policy.Policy.Ignored if ignored else policy.Policy.Preferred)
             policy.setHorizontalPolicy(policy.Policy.Ignored if ignored else policy.Policy.Preferred)
             widget.setSizePolicy(policy)
-        self._fit_height()
+        self._fit(width)
         self.reposition()
         self.show()
         self.raise_()
         self.activateWindow()
 
-    def _fit_height(self) -> None:
-        """내용에 맞춰 창 높이를 다시 잡는다(안쪽 레이아웃부터 차례로 새로 계산시킨다)."""
+    def _fit(self, width: int) -> None:
+        """창 폭을 정하고, 내용에 맞춰 높이를 다시 잡는다(안쪽 레이아웃부터 차례로 새로 계산시킨다)."""
+        self.setFixedWidth(width)
         for widget in (self.stack.currentWidget(), self.stack, self.card, self):
             widget.layout().invalidate()
             widget.layout().activate()
             widget.updateGeometry()
         layout = self.layout()
         if layout.hasHeightForWidth():
-            height = layout.totalHeightForWidth(PANEL_WIDTH)
+            height = layout.totalHeightForWidth(width)
         else:
             height = layout.totalSizeHint().height()
         self.setFixedHeight(height)
@@ -410,6 +445,10 @@ class Panel(QWidget):
     def dismiss(self) -> None:
         self.hide()
         self.closed.emit()
+
+    def hideEvent(self, event) -> None:
+        self.hint.cancel()
+        super().hideEvent(event)
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape and self.close_button.isEnabled():

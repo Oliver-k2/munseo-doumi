@@ -7,10 +7,35 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import compress, pdfops
 from .context import Context, UserError
 from .files import IMAGE, OFFICE, PDF, Drop, human_size, kind_of, output_dir_for, unique_path
 from .office import OfficeSession
+
+
+class _Lazy:
+    """처음 쓸 때 불러오는 모듈. PDF·이미지 라이브러리가 무거워서, 통이가 그냥 떠 있는 동안에는 올리지 않는다."""
+
+    def __init__(self, load: Callable[[], object]) -> None:
+        self._load = load
+
+    def __getattr__(self, attr: str):
+        return getattr(self._load(), attr)
+
+
+def _load_compress():
+    from . import compress  # 빌드 도구가 찾을 수 있도록 import 문으로 적는다
+
+    return compress
+
+
+def _load_pdfops():
+    from . import pdfops
+
+    return pdfops
+
+
+compress = _Lazy(_load_compress)
+pdfops = _Lazy(_load_pdfops)
 
 
 @dataclass
@@ -28,6 +53,7 @@ class Action:
     title: str
     subtitle: str
     run: Callable[[Drop, Context], Result]
+    badge: str = ""  # 그림만으로 구별하기 어려울 때 아이콘 구석에 붙이는 짧은 글자 ("PNG")
 
 
 def _out_dir(source: Path, ctx: Context) -> Path:
@@ -224,8 +250,8 @@ def available_actions(drop: Drop, target_mb: float = 10.0) -> list[Action]:
         actions.append(Action("pdf_compress", "🗜️", "용량 줄이기", goal, run_compress))
         if len(pdfs) > 1:
             actions.append(Action("pdf_merge", "🔗", "하나로 합치기", f"PDF {len(pdfs)}개를 한 파일로", run_merge_pdfs))
-        actions.append(Action("pdf_png", "🖼️", "PNG 이미지로", "쪽마다 선명한 그림으로", _run_pdf_to_images("png")))
-        actions.append(Action("pdf_jpg", "🏞️", "JPG 이미지로", "쪽마다 가벼운 그림으로", _run_pdf_to_images("jpg")))
+        actions.append(Action("pdf_png", "🖼️", "PNG 이미지로", "쪽마다 선명한 그림으로", _run_pdf_to_images("png"), "PNG"))
+        actions.append(Action("pdf_jpg", "🖼️", "JPG 이미지로", "쪽마다 가벼운 그림으로", _run_pdf_to_images("jpg"), "JPG"))
         actions.append(Action("pdf_split", "✂️", "쪽마다 나누기", "한 쪽에 파일 하나씩", run_split_pdf))
         actions.append(Action("pdf_text", "📝", "글자만 뽑기", "txt 파일로 저장", run_pdf_to_text))
 
