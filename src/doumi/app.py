@@ -23,13 +23,17 @@ from .ui.worker import Worker
 
 SERVER_NAME = "doumi-munseo-helper"
 
-# 통이에게 마우스를 올리면 뜨는 설명
+# 통이에게 마우스를 올리면 뜨는 설명: 할 수 있는 일을 번호로 늘어놓는다
 HINT_TITLE = "파일을 끌어다 놓으세요"
-HINT_TEXT = (
-    "이미지 여러 장 → PDF 하나 · PDF 용량 줄이기\n"
-    "PDF ↔ 이미지 · 한글·PPT·워드·엑셀 → PDF\n"
-    "클릭: 파일 고르기 · 오른쪽 클릭: 메뉴"
+HINT_TEXT = "\n".join(
+    (
+        "1. 이미지 여러 장 → PDF 하나로",
+        "2. PDF 용량 줄이기",
+        "3. PDF → 이미지 · 쪽 나누기 · 글자 뽑기",
+        "4. 한글 · PPT · 워드 · 엑셀 → PDF",
+    )
 )
+HINT_FOOT = "클릭: 파일 고르기 · 오른쪽 클릭: 메뉴"
 
 
 class Controller(QObject):
@@ -71,12 +75,14 @@ class Controller(QObject):
 
     def _greet(self) -> None:
         if self.mascot.isVisible() and not self.panel.isVisible():
-            self.hint.show_for(self.mascot.frameGeometry(), "안녕하세요, 통이예요!", f"{HINT_TITLE}.\n{HINT_TEXT}", hide_after_ms=8000)
+            self.hint.show_for(
+                self.mascot.frameGeometry(), f"안녕하세요, 통이예요! {HINT_TITLE}", HINT_TEXT, hide_after_ms=8000, foot=HINT_FOOT
+            )
 
     def _on_mascot_hover(self, inside: bool) -> None:
         """통이에게 마우스를 올리면 설명 풍선을 띄운다(할 일 창이 떠 있거나 일하는 중에는 띄우지 않는다)."""
         if inside and not self.panel.isVisible() and not self.busy:
-            self.hint.show_for(self.mascot.frameGeometry(), HINT_TITLE, HINT_TEXT, delay_ms=300)
+            self.hint.show_for(self.mascot.frameGeometry(), HINT_TITLE, HINT_TEXT, delay_ms=300, foot=HINT_FOOT)
         elif not self.panel.isVisible():
             self.hint.cancel()
 

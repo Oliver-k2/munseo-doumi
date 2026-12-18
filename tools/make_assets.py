@@ -19,7 +19,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from doumi.app import HINT_TEXT, HINT_TITLE  # noqa: E402
+from doumi.app import HINT_FOOT, HINT_TEXT, HINT_TITLE  # noqa: E402
 from doumi.core.actions import Result, available_actions  # noqa: E402
 from doumi.core.files import collect  # noqa: E402
 from doumi.ui import theme  # noqa: E402
@@ -70,10 +70,10 @@ def compose(path: Path, layers: list, width: int, height: int) -> None:
     print("저장:", path.relative_to(ROOT))
 
 
-def bubble(title: str, text: str) -> HintBubble:
+def bubble(title: str, text: str, foot: str = "") -> HintBubble:
     hint = HintBubble()
     hint.setAttribute(Qt.WA_DontShowOnScreen)
-    hint.show_for(QRect(0, 400, 10, 10), title, text)
+    hint.show_for(QRect(0, 400, 10, 10), title, text, foot=foot)
     hint.hide()
     return hint
 
@@ -125,7 +125,7 @@ def main() -> None:
         pptx.write_bytes(b"0" * 3_200_000)
 
         # 켜면 통이만 보이고, 마우스를 올리면 설명이 뜬다
-        hint = bubble(HINT_TITLE, HINT_TEXT)
+        hint = bubble(HINT_TITLE, HINT_TEXT, HINT_FOOT)
         width = max(hint.width(), 150) + 40
         compose(
             ROOT / "docs" / "mascot_hover.png",

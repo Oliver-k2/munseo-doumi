@@ -177,6 +177,9 @@ def test_mascot_explains_itself_on_hover(controller):
     controller.mascot.enterEvent(None)
     wait_until(hint.isVisible, 3_000)
     assert "끌어다 놓으세요" in hint.title.text()
+    lines = hint.text.text().splitlines()  # 할 수 있는 일을 번호 목록으로 보여 준다
+    assert len(lines) >= 3 and all(line.startswith(f"{i}. ") for i, line in enumerate(lines, 1))
+    assert "클릭" in hint.foot.text() and hint.foot.isVisible()
     assert hint.geometry().bottom() < controller.mascot.geometry().top() + 4
 
     controller.mascot.leaveEvent(None)
@@ -197,7 +200,7 @@ def test_first_run_greets_with_small_bubble_not_a_window(qapp, tmp_path, monkeyp
         wait_until(ctl.hint.isVisible, 3_000)
         assert not ctl.panel.isVisible()
         assert "통이" in ctl.hint.title.text()
-        assert ctl.hint.width() < 400 and ctl.hint.height() < 130  # 시험용 화면은 글꼴이 넓다. 실제로는 260×100쯤
+        assert ctl.hint.width() < 456 and ctl.hint.height() < 170  # 예전 안내 창(456×250쯤)보다 작다
         assert ctl.settings.welcomed
     finally:
         ctl.tray.hide()
